@@ -1,0 +1,228 @@
+;-----Define Device Parameter-----
+(define y 0.00)
+(define L (* 1e-3 @L@))  ; L:um=>nm Length
+(define T (* 1e-3 @T@)) ; T:um=>nm Thickness
+(define Tox (* 1e-3 @Tox@));
+(define gl (* 1e-3 @gl@));
+(define lmid (* 0.5 L));
+(define gmid (* 0.5 gl));
+
+
+(define P_Doping @P@) ;P:Semiconductor
+(define N_Doping @N@) ;N:Semiconductor
+
+(define x1 0)
+(define x2 (+ x1 L))
+(define x3 (- lmid gmid))
+(define x4 (+ lmid gmid))
+(define xd (* 0.5 x4))
+
+
+(define source (* 0.5 x3))
+(define drain (+ xd lmid))
+(define gate (* 0.5 L))
+
+
+(define y1 (+ y T ))
+(define y2 (* 0.5 y1))
+(define y3 (+ y1 Tox))
+
+
+
+(sdegeo:create-rectangle (position x3 y1 0)  (position  x4 y3  0) "SiO2" "Silicon Oxide" )
+
+
+;-------------------------------------------Structure N_type-----------------------------------------------------------------------------
+
+
+;--- PN Junction-----------
+(sdegeo:create-rectangle (position x1 y2 0)  (position  x2 y1  0) "Silicon" "N_Junction" )
+
+
+
+
+
+;----------------------------------------------------------------Mesh-------------------------------------------------
+
+
+; mesh Intrinsic Semiconductor
+(sdedr:define-refinement-window "N_Junction" "Rectangle"  (position x1 y2 0) (position  x2 y1  0))
+(sdedr:define-refinement-size "N_Junction" 0.1 0.1 0 0.1 0.1 0)
+(sdedr:define-refinement-placement "N_Junction" "N_Junction" "N_Junction" )
+(sdedr:define-refinement-function "N_Junction" "DopingConcentration" "MaxTransDiff" 1)
+
+
+
+;-------------------------Doping----------------------------------
+
+;-------------------------n Junction------------------------------------------
+(sdedr:define-constant-profile "N_Junction" "ArsenicActiveConcentration" N_Doping)
+(sdedr:define-constant-profile-region "N_Junction" "N_Junction" "N_Junction")
+
+;-------------------------------------------Structure P_type-----------------------------------------------------------------------------
+
+
+;--- PN Junction-----------
+
+(sdegeo:create-polygon (list (position x1 0 0) (position x1 y2 0) (position x3 y2 0) (position x3 y1 0) (position  x4 y1  0) (position x4 y2 0) (position x2 y2 0) (position x2 0 0)) "Silicon" "P_Junction" )
+
+
+
+;----------------------------------------------------------------Mesh-------------------------------------------------
+
+
+; mesh Intrinsic Semiconductor
+(sdedr:define-refinement-window "P_Junction" "Polygon"  (list (position x1 0 0) (position x1 y2 0) (position x3 y2 0) (position x3 y1 0) (position  x4 y1  0) (position x4 y2 0) (position x2 y2 0) (position x2 0 0)))
+(sdedr:define-refinement-size "P_Junction" 0.1 0.1 0 0.1 0.1 0)
+(sdedr:define-refinement-placement "P_Junction" "P_Junction" "P_Junction" )
+(sdedr:define-refinement-function "P_Junction" "DopingConcentration" "MaxTransDiff" 1)
+
+
+
+;-------------------------Doping----------------------------------
+
+;-------------------------P Junction------------------------------------------
+(sdedr:define-constant-profile "P_Junction" "BoronActiveConcentration" P_Doping)
+(sdedr:define-constant-profile-region "P_Junction" "P_Junction" "P_Junction")
+
+
+;-----Contact----------------------------------------
+(sdegeo:define-contact-set "source" 4  (color:rgb 1 0 0 ) "##" )
+(sdegeo:define-contact-set "drain" 4  (color:rgb 0 1 0 ) "##" )
+(sdegeo:define-contact-set "gate" 4  (color:rgb 0 0 1 ) "##" )
+
+;------------------Intrinsic Semiconductor----------------------------------
+(sdegeo:set-current-contact-set "source")
+(sdegeo:set-contact-edges (list (car (find-edge-id (position source y1 0)))) "source")
+
+(sdegeo:set-current-contact-set "drain")
+(sdegeo:set-contact-edges (list (car (find-edge-id (position drain y1 0)))) "drain")
+
+(sdegeo:set-current-contact-set "gate")
+(sdegeo:set-contact-edges (list (car (find-edge-id (position gate y3 0)))) "gate")
+
+;------------------------------------------------------------------------
+;--------------------------------------------------------------------------------------------------
+; Saving BND file
+;(sdeio:save-tdr-bnd (get-body-list) "@tdrboundary/o@")
+
+; Save CMD file
+;(sdedr:write-cmd-file "@commands/o@")
+;(system:command "snmesh -offset n@node@_msh")
+(sde:build-mesh "snmesh" "" "n@node@_msh")
+
+SDEVICE
+
+#----------------------------------------------------------------------
+#if [string compare @Type@ "NMOS"] == 0
+#define _SIGN_   1.0
+*#define _wf_  4.80
+
+#else
+#define _SIGN_   -1.0
+*#define _wf_   4.80
+#endif
+
+
+Device pMOS{
+File {
+ 
+  Grid=   "@tdr@"
+     Plot=   "@tdrdat@"
+    Current="@plot@"
+    Parameter="sdevice.par"
+   }
+
+Electrode {
+  { Name="source" Voltage=@vs@ }
+  { Name="gate" Voltage=@vg@}
+  { Name="drain" Voltage=@vd@}
+}
+
+Physics {
+
+  Mobility(  HighFieldsat )
+  Mobility( DopingDependence eHighFieldSaturation Enormal )
+  *EffectiveIntrinsicDensity( BandGapNarrowing (OldSlotboom ))
+  Recombination ( SRH ( DopingDependence ))
+   Fermi
+  *QKEYWORD
+  temperature=@temp@
+  }
+
+
+     
+Plot {
+  ConductionBandEnergy  ValenceBandEnergy
+  Potential
+  Current
+  eQuantumPotential
+  eDensity  hDensity  eCurrent  hCurrent
+  DisplacementCurrent
+  SpaceCharge  ElectricField
+  eMobility  hMobility  eVelocity  hVelocity
+  Doping  DonorConcentration   AcceptorConcentration
+     eQuasiFermi hQuasiFermi
+
+}
+
+
+}
+
+Math {
+  Extrapolate
+  Derivatives
+  * Avalderivatives
+  RelErrControl
+  Digits=5
+  ErRef(electron)=1.e10
+  ErRef(hole)=1.e10
+  Notdamped=50
+  Iterations=100
+  Directcurrent
+  Method=ParDiSo
+  *CNormPrint
+  number_of_threads=4
+  Transient=BE
+}
+
+
+File {
+   Output= "@log@"
+   ACExtract= "@acplot@"
+}
+
+
+System {
+  pMOS mos (gate=g source=h)
+
+  Vsource_pset vg ( g 0 ){ dc= 0 }
+  Vsource_pset vh ( h 0 ){ dc= 0 }
+}
+
+
+Solve {
+
+  NewCurrentPrefix="init"
+Coupled (Iterations=100) { Poisson }
+Coupled { Poisson Electron Hole}
+
+                 
+    Quasistationary (
+                    InitialStep=0.01 Increment=1.0
+                    Minstep=0.01 MaxStep=0.020
+Goal { Parameter= vg.dc Voltage= -1.5}
+                  )
+                  { Coupled { Poisson Electron Hole } }      
+   #-ramp gate
+  NewCurrentPrefix=""  
+   Quasistationary(
+      InitialStep= 0.01 Increment= 1.0
+      MinStep= 0.01 MaxStep= 0.020
+Goal { Parameter= vg.dc Voltage=1.5 }
+   ){ ACCoupled (
+       StartFrequency= 1e6 EndFrequency= 1e6 NumberOfPoints= 1 Decade
+       Node(g h ) Exclude(vg vh  )
+      ){ Poisson Electron Hole }
+   }
+}

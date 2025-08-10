@@ -1,0 +1,167 @@
+;SDE
+;-----Define Device Parameter-----
+(define y 0.00)
+(define L (* 1e-3 @L@))  ; L:um=>nm Length
+(define T (* 1e-3 @T@)) ; T:um=>nm Thickness
+
+
+(define SC_Doping @N@) ;SC:Semiconductor
+
+(define x1 0)
+(define x2 (+ x1 L))
+(define cmid (* 0.5  x2)) ; contact mid
+
+
+(define y1 (+ y T ))
+
+
+;-------------------------------------------Structure-----------------------------------------------------------------------------
+
+
+;--- Intrinsic Semiconductor-----------
+(sdegeo:create-rectangle (position 0 y 0)  (position  x2 y1  0) "Silicon" "intrinsic_semiconductor" )
+
+
+;----------------------------------------------------------------Mesh-------------------------------------------------
+
+
+; mesh Intrinsic Semiconductor
+(sdedr:define-refinement-window "semiconductor_mesh" "Rectangle"  (position 0 y 0)  (position  x2 y1  0) )
+(sdedr:define-refinement-size "semiconductor_mesh" 0.002 0.002 0 0.002 0.002 0)
+(sdedr:define-refinement-placement "semiconductor_mesh" "semiconductor_mesh" "semiconductor_mesh" )
+(sdedr:define-refinement-function "semiconductor_mesh" "DopingConcentration" "MaxTransDiff" 1)
+
+
+
+;-------------------------Doping----------------------------------
+
+;-------------------------Intrinsic Semiconductor------------------------------------------
+(sdedr:define-constant-profile "semiconductor_doping" "ArsenicActiveConcentration" SC_Doping)
+(sdedr:define-constant-profile-region "semiconductor_doping" "semiconductor_doping" "intrinsic_semiconductor")
+
+
+;-----------------------------------------------------------------------------------------------------------------------------------
+
+;-----Contact----------------------------------------
+(sdegeo:define-contact-set "Anode" 4  (color:rgb 1 0 0 ) "##" )
+(sdegeo:define-contact-set "Cathode" 4  (color:rgb 1 0 0 ) "##" )
+
+;------------------Intrinsic Semiconductor----------------------------------
+(sdegeo:set-current-contact-set "Anode")
+(sdegeo:set-contact-edges (list (car (find-edge-id (position cmid 0 0)))) "Anode")
+
+(sdegeo:set-current-contact-set "Cathode")
+(sdegeo:set-contact-edges (list (car (find-edge-id (position cmid y1 0)))) "Cathode")
+
+;------------------------------------------------------------------------
+;--------------------------------------------------------------------------------------------------
+; Saving BND file
+;(sdeio:save-tdr-bnd (get-body-list) "@tdrboundary/o@")
+
+; Save CMD file
+;(sdedr:write-cmd-file "@commands/o@")
+;(system:command "snmesh -offset n@node@_msh")
+(sde:build-mesh "snmesh" "" "n@node@_msh")
+
+
+
+
+SDEVICE
+#if [string compare @Type@ "nMOS"] == 0
+#define _SIGN_   1.0
+*#define _wf_  4.80
+
+#else
+#define _SIGN_   -1.0
+*#define _wf_   4.80
+#endif
+
+
+File {
+  * input files:
+  Grid=   "@tdr@"
+  Doping= "@tdr@"
+  * output files:
+    Plot=   "@tdrdat@"
+    Current="@plot@"
+    Output= "@log@"
+    Parameter="@parameter@"
+   }
+*@<_SIGN_* -0.1 >@
+
+Electrode {
+  { Name="Anode"      Voltage=0.0 }
+  { Name="Cathode"      Voltage=0.0 }
+}
+
+Physics {
+
+  Mobility(  HighFieldsat )
+  Mobility( DopingDependence eHighFieldSaturation Enormal )
+  *EffectiveIntrinsicDensity( BandGapNarrowing (OldSlotboom ))
+  Recombination ( SRH ( DopingDependence ))
+   Fermi
+  *QKEYWORD
+  temperature=@temp@
+  }
+     
+Plot {
+  ConductionBandEnergy  ValenceBandEnergy
+  Potential
+  Current
+  eQuantumPotential
+  eDensity  hDensity  eCurrent  hCurrent
+  DisplacementCurrent
+  SpaceCharge  ElectricField
+  eMobility  hMobility  eVelocity  hVelocity
+  Doping  DonorConcentration   AcceptorConcentration
+     eQuasiFermi hQuasiFermi
+
+}
+
+Math {
+  Extrapolate
+  Derivatives
+  * Avalderivatives
+  RelErrControl
+  Digits=5
+  ErRef(electron)=1.e10
+  ErRef(hole)=1.e10
+  Notdamped=50
+  Iterations=100
+  Directcurrent
+  Method=ParDiSo
+  *CNormPrint
+  number_of_threads=4
+  Transient=BE
+}
+
+Solve {
+
+
+coupled (LineSearchDamping=0.01) { Poisson }
+coupled (LineSearchDamping=0.01) { Poisson Electron Hole  }
+
+  Transient (
+MaxStep=1e-1 InitialStep=1e-2 MinStep=1e-3
+InitialTime=0 FinalTime=1e-4 Increment=1.2
+     Goal { Name="Anode"  Voltage=@Va@ }
+) { Coupled { Poisson Electron Hole } }
+                 
+                       
+  #-ramp gate
+  NewCurrentFile=""
+         NewCurrentFile=""
+         
+               
+    Quasistationary (
+                    InitialStep=0.001 Increment=2
+                    Minstep=1e-10 MaxStep=0.020
+                    Goal { name="Cathode" voltage=@Vc@ }
+                  )
+                  { Coupled { Poisson Electron Hole } }      
+     
+       
+                 
+
+}
